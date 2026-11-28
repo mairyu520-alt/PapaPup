@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$MakeNsis = "makensis.exe",
     [string]$OutputDirectory = (Split-Path -Parent $PSScriptRoot)
 )
@@ -9,7 +9,7 @@ $nsis=(Get-Command $MakeNsis -CommandType Application -ErrorAction Stop | Select
 $staging=Join-Path ([IO.Path]::GetTempPath()) ('papapup-'+[Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $staging | Out-Null
 try {
-    foreach($name in @('setup.nsi','dog.ico','KuroCat-LICENSE.txt','使用说明.txt')){
+    foreach($name in @('setup.nsi','dog.ico','KuroCat-LICENSE.txt','LICENSE','使用说明.txt')){
         Copy-Item -LiteralPath (Join-Path $src $name) -Destination $staging
     }
     $argsForBuild=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
