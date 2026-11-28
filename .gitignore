@@ -1,0 +1,7 @@
+/dist/
+/bin/
+/obj/
+*.exe
+*.pfx
+*.p12
+*.key

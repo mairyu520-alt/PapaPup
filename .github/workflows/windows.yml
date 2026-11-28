@@ -1,0 +1,40 @@
+name: Build Windows installer
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare NSIS and build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'nsis-3.zip'
+          $bundler = Join-Path $env:RUNNER_TEMP 'papapup-nsis'
+          Invoke-WebRequest -Uri 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3/nsis-3.zip' -OutFile $archive
+          $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+          if ($actual -ne '1BB9FC85EE5B220D3869325DBB9D191DFE6537070F641C30FBB275C97051FD0C') {
+            throw 'NSIS archive digest mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $bundler
+          $dist = New-Item -ItemType Directory -Force -Path dist
+          $package = ./build.ps1 -MakeNsis (Join-Path $bundler 'nsis-3.08/makensis.exe') -OutputDirectory $dist.FullName
+          $hash = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($package.Name)" | Set-Content -LiteralPath (Join-Path $dist.FullName 'SHA256.txt') -Encoding ascii
+      - name: Upload installer and checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: PapaPup-unsigned-windows-x64
+          path: dist/*
+          if-no-files-found: error
