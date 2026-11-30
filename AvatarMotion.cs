@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -15,6 +15,8 @@ internal sealed class AvatarMotion
     private readonly float eyeRadius;
     private readonly float tailMoveX,tailMoveY;
     private readonly bool hasPaws;
+    private readonly MotionStyle style;
+    private readonly float[] swayByRow;
 
     internal PointF? Mouth { get {return world[7];} }
     internal PointF Heart { get {return new PointF(Math.Min(width-44,headCenter.X+stage.Width*.24f),Math.Max(38,headCenter.Y-18));} }
@@ -28,9 +30,9 @@ internal sealed class AvatarMotion
         }
     }
 
-    internal AvatarMotion(Bitmap avatar,PointF?[] markers,int width,int height)
+    internal AvatarMotion(Bitmap avatar,PointF?[] markers,int width,int height,MotionStyle style)
     {
-        this.width=width;this.height=height;
+        this.style=style; this.width=width;this.height=height;
         double scale=Math.Min((width-72)/(double)avatar.Width,(height-66)/(double)avatar.Height);
         int w=Math.Max(1,(int)(avatar.Width*scale)),h=Math.Max(1,(int)(avatar.Height*scale));
         stage=new Rectangle((width-w)/2,height-33-h,w,h);
@@ -40,9 +42,25 @@ internal sealed class AvatarMotion
             var p=markers[i].Value;
             world[i]=new PointF(stage.Left+p.X*stage.Width,stage.Top+p.Y*stage.Height);
         }
-        headCenter=world[0] ?? EyesCenter() ?? new PointF(stage.Left+w*.5f,stage.Top+h*.33f);
-        hasPaws=world[3].HasValue || world[4].HasValue;
         texture=Rasterize(avatar);
+        // Weight the upper silhouette so the pivot follows an off-center subject.
+        double mass=0,totalX=0,totalY=0;
+        for(int y=stage.Top;y<stage.Top+h*.56f;y++)
+        for(int x=stage.Left;x<stage.Right;x++)
+        {
+            double alpha=(uint)texture[y*width+x]>>24;
+            totalX+=x*alpha; totalY+=y*alpha; mass+=alpha;
+        }
+        PointF center=new PointF(stage.Left+w*.5f,stage.Top+h*.33f);
+        if(style!=MotionStyle.Legacy && mass>0) center=new PointF((float)(totalX/mass),(float)(totalY/mass));
+        headCenter=world[0] ?? EyesCenter() ?? center;
+        swayByRow=new float[height];
+        for(int y=0;y<height;y++)
+        {
+            float reach=Math.Max(0,Math.Min(1,(stage.Bottom-y)/(float)h));
+            swayByRow[y]=reach*reach*Math.Min(w*.12f,h*.08f);
+        }
+        hasPaws=world[3].HasValue || world[4].HasValue;
         head=new float[texture.Length]; pawL=new float[texture.Length]; pawR=new float[texture.Length];
         eyeY=new float[texture.Length]; eyeWeight=new float[texture.Length];tailWeight=new float[texture.Length];
         eyeRadius=Math.Max(4,Math.Min(10,h*.047f));
@@ -120,15 +138,35 @@ internal sealed class AvatarMotion
         float blink=Math.Max(motion.Blink,privateMode ? .95f:0);
         float tail=motion.Tail-.21f;
         float hop=hasPaws ? 0 : Math.Max(motion.Left,motion.Right)*.19f;
+        float sway=0,lift=0,nod=0;
+        switch(style)
+        {
+            case MotionStyle.Plant:
+                sway=motion.Breath*.29f+motion.Tilt*2+(motion.Left-motion.Right)*.015f;
+                hop=0;
+                break;
+            case MotionStyle.Person:
+                nod=motion.Breath*.008f+motion.Tilt*.4f;
+                sway=motion.Breath*.055f;
+                break;
+            case MotionStyle.Animal:
+                lift=Math.Abs(motion.Breath)*.75f;
+                nod=tail*.08f;
+                break;
+            case MotionStyle.Universal:
+                sway=motion.Breath*.14f;
+                lift=motion.Breath*.35f;
+                break;
+        }
         float inner=eyeRadius*.58f, outer=eyeRadius*1.4f;
         for(int y=0;y<height;y++)
         for(int x=0;x<width;x++)
         {
             int i=y*width+x;
-            float angle=motion.Tilt*head[i]*.82f;
+            float angle=(motion.Tilt*.82f+nod)*head[i];
             float tailPhase=tailWeight[i]*tail;
-            float u=x+angle*(y-headCenter.Y)+tailMoveX*tailPhase;
-            float v=y-angle*(x-headCenter.X)+tailMoveY*tailPhase+hop
+            float u=x+angle*(y-headCenter.Y)+tailMoveX*tailPhase+sway*swayByRow[y];
+            float v=y-angle*(x-headCenter.X)+tailMoveY*tailPhase+hop+lift
                 -motion.Breath*Math.Max(0,Math.Min(1,(stage.Bottom-y)/(float)stage.Height))
                 +motion.Left*pawL[i]*.69f+motion.Right*pawR[i]*.69f;
             if(blink>0 && eyeWeight[i]>0)

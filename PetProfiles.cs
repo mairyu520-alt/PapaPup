@@ -9,10 +9,13 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
+internal enum MotionStyle { Legacy, Universal, Person, Animal, Plant }
+
 internal sealed class DogProfile
 {
     internal readonly string Id, Name;
-    internal DogProfile(string id,string name) { Id=id; Name=name; }
+    internal readonly MotionStyle Style;
+    internal DogProfile(string id,string name,MotionStyle style) { Id=id; Name=name; Style=style; }
 }
 
 internal static class DogProfiles
@@ -35,7 +38,11 @@ internal static class DogProfiles
             if (!Guid.TryParseExact(id,"N",out parsed) || !File.Exists(PathFor(id,".png"))) continue;
             try {
                 string name=File.ReadAllText(path).Trim();
-                if (name.Length>0) dogs.Add(new DogProfile(id,name));
+                MotionStyle style=MotionStyle.Legacy;
+                string styleFile=PathFor(id,".style");
+                if (File.Exists(styleFile) && !Enum.TryParse(File.ReadAllText(styleFile),out style))
+                    style=MotionStyle.Universal;
+                if (name.Length>0) dogs.Add(new DogProfile(id,name,style));
             } catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
@@ -48,21 +55,21 @@ internal static class DogProfiles
         string id=File.ReadAllText(Selected).Trim();
         return All().Find(d=>d.Id==id);
     }
-    internal static DogProfile Add(string name,Bitmap photo,PointF?[] parts)
+    internal static DogProfile Add(string name,Bitmap photo,MotionStyle style)
     {
         Directory.CreateDirectory(Root);
         string id=Guid.NewGuid().ToString("N");
         string image=PathFor(id,".png");
         try {
             photo.Save(image,ImageFormat.Png);
-            SaveMarkers(new DogProfile(id,name),parts);
+            WriteText(PathFor(id,".style"),style.ToString());
             WriteText(PathFor(id,".name"),name.Trim());
         } catch {
             if(File.Exists(image)) File.Delete(image);
-            File.Delete(PathFor(id,".rig"));
+            File.Delete(PathFor(id,".style"));
             throw;
         }
-        return new DogProfile(id,name.Trim());
+        return new DogProfile(id,name.Trim(),style);
     }
     internal static void Select(DogProfile dog)
     {
@@ -97,6 +104,7 @@ internal static class DogProfiles
     internal static void Remove(DogProfile dog)
     {
         File.Delete(PathFor(dog.Id,".name"));
+        File.Delete(PathFor(dog.Id,".style"));
         File.Delete(PathFor(dog.Id,".rig"));
         File.Delete(PathFor(dog.Id,".png"));
     }
@@ -163,7 +171,7 @@ internal static class DogPhoto
     {
         var canvas=new Rectangle(0,0,photo.Width,photo.Height);
         if (outline.Count==0) return Trim(photo);
-        if (outline.Count<3) throw new ArgumentException("请沿狗狗边缘至少点三处。");
+        if (outline.Count<3) throw new ArgumentException("请沿主体边缘至少点三处。");
         var points=new PointF[outline.Count];
         for(int n=0;n<points.Length;n++)
             points[n]=new PointF(outline[n].X*photo.Width,outline[n].Y*photo.Height);
@@ -316,14 +324,23 @@ internal sealed class PetImport : Form
     private readonly PetPhotoCanvas photo;
     private readonly TextBox name;
     private readonly Label hint;
-    private readonly CheckBox whole;
+    private readonly ComboBox cutMode,style;
+    private readonly Bitmap original,automatic;
+    internal MotionStyle Style { get { return (MotionStyle)(style.SelectedIndex+1); } }
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing && automatic!=null) automatic.Dispose();
+        base.Dispose(disposing);
+    }
     private readonly Button undo,clear;
     internal Bitmap Result;
     internal string DogName;
 
     internal PetImport(Bitmap image,string suggested)
     {
-        Text="导入我的小狗";
+        Text="从照片制作桌宠";
+        original=image;
+        automatic=PhotoSubject.Extract(image);
         StartPosition=FormStartPosition.CenterScreen;
         Size=new Size(850,610);
         MinimumSize=new Size(650,485);
@@ -333,20 +350,27 @@ internal sealed class PetImport : Form
         grid.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         grid.RowStyles.Add(new RowStyle(SizeType.Absolute,43));
         var top=new FlowLayoutPanel {Dock=DockStyle.Fill,WrapContents=false};
-        top.Controls.Add(new Label {Text="狗狗名字",AutoSize=true,Margin=new Padding(0,8,8,0)});
-        name=new TextBox {Width=260,MaxLength=40,Text=suggested.Length>40 ? suggested.Substring(0,40) : suggested};
+        top.Controls.Add(new Label {Text="桌宠名字",AutoSize=true,Margin=new Padding(0,8,8,0)});
+        name=new TextBox {Width=190,MaxLength=40,Text=suggested.Length>40 ? suggested.Substring(0,40) : suggested};
         top.Controls.Add(name);
+        top.Controls.Add(new Label {Text="动作风格",AutoSize=true,Margin=new Padding(12,8,5,0)});
+        style=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=110};
+        style.Items.AddRange(new object[]{"通用律动","人物","动物","植物"});
+        style.SelectedIndex=0;
+        top.Controls.Add(style);
         hint=new Label {Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
         photo=new PetPhotoCanvas(image);
-        photo.PointPicked += p=>{ if(!whole.Checked){photo.Outline.Add(p);RefreshHint();} };
+        photo.PointPicked += p=>{ if(cutMode.SelectedIndex==2){photo.Outline.Add(p);RefreshHint();} };
         photo.Undo += UndoPoint;
         var bottom=new FlowLayoutPanel {Dock=DockStyle.Fill,WrapContents=false,AutoScroll=true};
-        whole=new CheckBox {Text="直接使用整张图",Checked=DogPhoto.HasClearEdges(image),AutoSize=true,Margin=new Padding(0,11,10,4)};
-        whole.CheckedChanged += (s,e)=>RefreshHint();
-        bottom.Controls.Add(whole);
+        cutMode=new ComboBox {DropDownStyle=ComboBoxStyle.DropDownList,Width=135};
+        cutMode.Items.AddRange(new object[]{"自动提取主体","保留整张照片","手动圈选主体"});
+        cutMode.SelectedIndex=0;
+        cutMode.SelectedIndexChanged += (s,e)=>RefreshHint();
+        bottom.Controls.Add(cutMode);
         undo=AddButton(bottom,"撤销一点",UndoPoint);
         clear=AddButton(bottom,"重新圈选",()=>{photo.Outline.Clear();RefreshHint();});
-        var save=AddButton(bottom,"下一步",SavePhoto);
+        var save=AddButton(bottom,"生成并使用",SavePhoto);
         var cancel=AddButton(bottom,"取消",()=>{DialogResult=DialogResult.Cancel;Close();});
         grid.Controls.Add(top,0,0);grid.Controls.Add(hint,0,1);grid.Controls.Add(photo,0,2);grid.Controls.Add(bottom,0,3);
         Controls.Add(grid);
@@ -362,16 +386,20 @@ internal sealed class PetImport : Form
     }
     private void RefreshHint()
     {
-        hint.Text=whole.Checked ? "使用整张图，透明部分会在桌面上透出。"
-            : "沿狗狗的轮廓依次点击，最后一个点会自动接回起点。右键可撤销。";
-        photo.Cursor=whole.Checked ? Cursors.Default : Cursors.Cross;
-        photo.ShowOutline=!whole.Checked;
-        undo.Enabled=clear.Enabled=!whole.Checked && photo.Outline.Count>0;
+        bool manual=cutMode.SelectedIndex==2;
+        photo.Picture=cutMode.SelectedIndex==0 && automatic!=null ? automatic : original;
+        hint.Text=manual ? "沿主体依次点击，右键撤销。"
+            : cutMode.SelectedIndex==1 ? "整张照片将随动作一起移动。"
+            : automatic==null ? "背景较复杂，当前使用整张照片。可改用手动圈选。"
+            : "这是提取后的主体。如需修正，可切换到手动圈选。";
+        photo.Cursor=manual ? Cursors.Cross : Cursors.Default;
+        photo.ShowOutline=manual;
+        undo.Enabled=clear.Enabled=manual && photo.Outline.Count>0;
         photo.Invalidate();
     }
     private void UndoPoint()
     {
-        if (whole.Checked || photo.Outline.Count==0) return;
+        if (cutMode.SelectedIndex!=2 || photo.Outline.Count==0) return;
         photo.Outline.RemoveAt(photo.Outline.Count-1);
         RefreshHint();
     }
@@ -380,9 +408,9 @@ internal sealed class PetImport : Form
         DogName=name.Text.Trim();
         if (DogName.Length==0) {name.Focus(); return;}
         try {
-            if (!whole.Checked && photo.Outline.Count<3)
-                throw new ArgumentException("请至少点三处圈出狗狗，或勾选直接使用整张图。");
-            Result=DogPhoto.Cutout(photo.Picture,whole.Checked ? new PointF[0] : (IList<PointF>)photo.Outline);
+            if (cutMode.SelectedIndex==2 && photo.Outline.Count<3)
+                throw new ArgumentException("请至少点三处圈出主体，或选择保留整张照片。");
+            Result=DogPhoto.Cutout(photo.Picture,cutMode.SelectedIndex!=2 ? new PointF[0] : (IList<PointF>)photo.Outline);
             DialogResult=DialogResult.OK;
             Close();
         } catch (ArgumentException error) {

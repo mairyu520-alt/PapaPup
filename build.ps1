@@ -18,12 +18,12 @@ try {
     foreach($name in @('dog.png','dog-clean.png','tail.png','bark.wav')){
         $argsForBuild+=('/resource:'+(Join-Path $src $name)+','+$name)
     }
-    foreach($name in @('PapaPup.cs','PetProfiles.cs','AvatarMotion.cs')){ $argsForBuild+=(Join-Path $src $name) }
+    foreach($name in @('PapaPup.cs','PetProfiles.cs','AvatarMotion.cs','PhotoSubject.cs')){ $argsForBuild+=(Join-Path $src $name) }
     & $compiler @argsForBuild
     if($LASTEXITCODE -ne 0){throw 'Unable to compile PapaPup.'}
     & $nsis /V2 (Join-Path $staging 'setup.nsi')
     if($LASTEXITCODE -ne 0){throw 'Unable to create the Windows installer.'}
-    $package=Join-Path $staging 'PapaPup-1.2.0-Windows-x64-Setup.exe'
+    $package=Join-Path $staging 'PapaPup-1.3.0-Windows-x64-Setup.exe'
     $dest=(Get-Item -LiteralPath $OutputDirectory -ErrorAction Stop).FullName
     Copy-Item -LiteralPath $package -Destination $dest
     Get-Item -LiteralPath (Join-Path $dest (Split-Path $package -Leaf))

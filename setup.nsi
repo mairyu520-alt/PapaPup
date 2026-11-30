@@ -4,18 +4,18 @@ RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
 Name "趴趴小狗"
-OutFile "PapaPup-1.2.0-Windows-x64-Setup.exe"
+OutFile "PapaPup-1.3.0-Windows-x64-Setup.exe"
 InstallDir "$LOCALAPPDATA\PapaPup"
 Icon "dog.ico"
 UninstallIcon "dog.ico"
 ShowInstDetails show
 ShowUninstDetails show
 SetCompressor /SOLID lzma
-VIProductVersion "1.2.0.0"
+VIProductVersion "1.3.0.0"
 VIAddVersionKey /LANG=2052 "ProductName" "趴趴小狗"
 VIAddVersionKey /LANG=2052 "FileDescription" "趴趴小狗 Windows x64 安装程序"
-VIAddVersionKey /LANG=2052 "FileVersion" "1.2.0"
-VIAddVersionKey /LANG=2052 "ProductVersion" "1.2.0"
+VIAddVersionKey /LANG=2052 "FileVersion" "1.3.0"
+VIAddVersionKey /LANG=2052 "ProductVersion" "1.3.0"
 VIAddVersionKey /LANG=2052 "CompanyName" "PapaPup"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "PapaPup contributors"
 
@@ -73,7 +73,7 @@ Section
     CreateShortCut "$DESKTOP\趴趴小狗.lnk" "$INSTDIR\PapaPup.exe" "" "$INSTDIR\PapaPup.exe" 0
     CreateShortCut "$SMPROGRAMS\趴趴小狗.lnk" "$INSTDIR\PapaPup.exe" "" "$INSTDIR\PapaPup.exe" 0
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PapaPup" "DisplayName" "趴趴小狗"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PapaPup" "DisplayVersion" "1.2.0"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PapaPup" "DisplayVersion" "1.3.0"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PapaPup" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PapaPup" "DisplayIcon" "$INSTDIR\PapaPup.exe"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\PapaPup" "UninstallString" '"$INSTDIR\Uninstall.exe"'

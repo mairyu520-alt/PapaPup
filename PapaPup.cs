@@ -15,7 +15,7 @@ using System.Windows.Forms;
 [assembly: System.Reflection.AssemblyTitle("趴趴小狗")]
 [assembly: System.Reflection.AssemblyDescription("可与 KuroCat 联动的 Windows 小狗桌宠")]
 [assembly: System.Reflection.AssemblyProduct("趴趴小狗")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
 
 internal static class Program
 {
@@ -124,13 +124,13 @@ internal sealed class Pet : Form
         catch (Exception error) { Trace.TraceWarning(error.Message); }
 
         kuro = new KuroSource(KuroEvent);
-        menu.Items.Add("导入我的小狗…", null, (s,e) => ImportDog());
-        chooseDog=(ToolStripMenuItem)menu.Items.Add("切换小狗");
+        menu.Items.Add("从照片制作桌宠…", null, (s,e) => ImportDog());
+        chooseDog=(ToolStripMenuItem)menu.Items.Add("切换桌宠");
         chooseDog.DropDownOpening += (s,e)=>UpdateDogList();
-        markDog=(ToolStripMenuItem)menu.Items.Add("调整当前小狗的动作…",null,(s,e)=>EditCurrentDog());
-        removeDog=(ToolStripMenuItem)menu.Items.Add("从列表移除当前小狗…",null,(s,e)=>RemoveCurrentDog());
+        markDog=(ToolStripMenuItem)menu.Items.Add("调整当前桌宠的动作…",null,(s,e)=>EditCurrentDog());
+        removeDog=(ToolStripMenuItem)menu.Items.Add("从列表移除当前桌宠…",null,(s,e)=>RemoveCurrentDog());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("摸摸小狗", null, (s,e) => animation.Pet());
+        menu.Items.Add("摸摸桌宠", null, (s,e) => animation.Pet());
         menu.Items.Add("播放打字动画", null, (s,e) => animation.Demo());
         menu.Items.Add(new ToolStripSeparator());
         sound = (ToolStripMenuItem) menu.Items.Add("汪汪声", null, (s,e) => {
@@ -152,7 +152,7 @@ internal sealed class Pet : Form
         });
         menu.Items.Add("设置 KuroCat 端口…", null, (s,e) => EditPort());
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("退出小狗", null, (s,e) => Close());
+        menu.Items.Add("退出桌宠", null, (s,e) => Close());
         tray.Icon = Icon;
         tray.Text = "趴趴小狗";
         tray.ContextMenuStrip = menu;
@@ -559,7 +559,9 @@ internal sealed class Pet : Form
     private void RefreshMenu()
     {
         keys.Checked=keyResponse; keyboard.Checked=keyboardVisible; pin.Checked=TopMost; sound.Checked=barkSound;
-        markDog.Enabled=removeDog.Enabled=activeDog!=null;
+        removeDog.Enabled=activeDog!=null;
+        markDog.Enabled=activeDog!=null && (activeDog.Style==MotionStyle.Legacy || activeDog.Style==MotionStyle.Animal);
+        sound.Enabled=CurrentSwab.HasValue;
         link.Checked=useKuro;
         link.Text=connected ? "KuroCat 已连接" : useKuro ? "等待 KuroCat（独立模式可用）" : "连接 KuroCat";
         tray.Text=connected ? "趴趴小狗 · KuroCat 已连接" : "趴趴小狗";
@@ -578,7 +580,7 @@ internal sealed class Pet : Form
             if(list.Count>0) chooseDog.DropDownItems.Add(new ToolStripSeparator());
             foreach(var dog in list) AddDogChoice(dog.Name,dog);
         } catch(Exception error) {
-            chooseDog.DropDownItems.Add(new ToolStripMenuItem("无法读取小狗列表") {Enabled=false});
+            chooseDog.DropDownItems.Add(new ToolStripMenuItem("无法读取桌宠列表") {Enabled=false});
             Trace.TraceWarning(error.Message);
         }
     }
@@ -595,7 +597,7 @@ internal sealed class Pet : Form
         AvatarMotion next=null;
         if(dog!=null)
             using(var image=DogProfiles.Open(dog))
-                next=new AvatarMotion(image,DogProfiles.Markers(dog),W,H);
+                next=new AvatarMotion(image,DogProfiles.Markers(dog),W,H,dog.Style);
         if(save) DogProfiles.Select(dog);
         avatar=next;
         activeDog=dog;
@@ -604,7 +606,7 @@ internal sealed class Pet : Form
     private void ImportDog()
     {
         RunProfileAction(()=>{
-            using(var picker=new OpenFileDialog {Title="选择你的小狗照片",Filter="小狗照片 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",CheckFileExists=true})
+            using(var picker=new OpenFileDialog {Title="选择人物、动物或植物的照片",Filter="照片 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",CheckFileExists=true})
             {
                 if(picker.ShowDialog(this)!=DialogResult.OK) return;
                 using(var original=DogPhoto.Open(picker.FileName))
@@ -612,10 +614,8 @@ internal sealed class Pet : Form
                 {
                     if(dialog.ShowDialog(this)!=DialogResult.OK) return;
                     using(var image=dialog.Result)
-                    using(var rig=new PetRigEditor(image,new PointF?[DogProfiles.PartNames.Length]))
                     {
-                        if(rig.ShowDialog(this)!=DialogResult.OK) return;
-                        var dog=DogProfiles.Add(dialog.DogName,image,rig.Parts);
+                        var dog=DogProfiles.Add(dialog.DogName,image,dialog.Style);
                         SetDog(dog,true);
                         RefreshMenu();
                     }
@@ -632,7 +632,7 @@ internal sealed class Pet : Form
             using(var rig=new PetRigEditor(image,DogProfiles.Markers(dog)))
             {
                 if(rig.ShowDialog(this)!=DialogResult.OK) return;
-                var next=new AvatarMotion(image,rig.Parts,W,H);
+                var next=new AvatarMotion(image,rig.Parts,W,H,dog.Style);
                 DogProfiles.SaveMarkers(dog,rig.Parts);
                 avatar=next;
                 animation.ResetSwab();
@@ -643,7 +643,7 @@ internal sealed class Pet : Form
     {
         var dog=activeDog;
         if(dog==null || MessageBox.Show(this,"从桌宠列表移除「"+dog.Name+"」？原照片会保留。",
-            "移除小狗",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+            "移除桌宠",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
         RunProfileAction(()=>{
             SetDog(null,true);
             DogProfiles.Remove(dog);
@@ -654,7 +654,7 @@ internal sealed class Pet : Form
     {
         try {action();}
         catch(Exception error) {
-            MessageBox.Show(this,"无法完成小狗设置。\n"+error.Message,"趴趴小狗",
+            MessageBox.Show(this,"无法完成桌宠设置。\n"+error.Message,"趴趴小狗",
                 MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
     }
